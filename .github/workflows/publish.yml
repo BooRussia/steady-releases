@@ -1,0 +1,57 @@
+name: Publish Steady
+on:
+  push:
+    branches: [stable, beta]
+    paths: [release.json, .github/workflows/publish.yml]
+permissions:
+  contents: write
+concurrency: steady-releases
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check published versions
+        run: |
+          set -euo pipefail
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 10
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name'
+      - name: Validate staged binary and publish atomically
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          get_file() {
+            gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/$1?ref=$GITHUB_SHA"
+          }
+          if ! gh api "repos/$GH_REPO/git/trees/$GITHUB_SHA" --jq '.tree[].path' | grep -qx release.json; then
+            echo "No release staged."
+            exit 0
+          fi
+          get_file release.json > release.json
+          tag=$(jq -er .tag release.json)
+          expected=$(jq -er .sha256 release.json)
+          previous=$(jq -er .previousStable release.json)
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" == "$previous" ]]
+          if [[ "$GITHUB_REF_NAME" == beta ]]; then
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
+            flags=(--prerelease --latest=false)
+          else
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            [[ "$tag" != "$previous" && "$(printf '%s\n' "$previous" "$tag" | sort -V | tail -1)" == "$tag" ]]
+            flags=(--latest)
+          fi
+          get_file Steady.exe > Steady.exe
+          printf '%s  Steady.exe\n' "$expected" > Steady.exe.sha256
+          sha256sum -c Steady.exe.sha256
+          jq -er .notes release.json > notes.md
+          gh release create "$tag" Steady.exe Steady.exe.sha256 --target "$GITHUB_SHA" --title "Steady ${tag#v}" --notes-file notes.md "${flags[@]}"
+          gh release view "$tag" --json tagName,isDraft,isPrerelease,url,assets --jq '{tagName,isDraft,isPrerelease,url,files:[.assets[].name]}'
+          mkdir verify
+          gh release download "$tag" -D verify -p Steady.exe -p Steady.exe.sha256
+          (cd verify && sha256sum -c Steady.exe.sha256 && cmp Steady.exe ../Steady.exe)
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          echo "Latest stable: $latest"
+          if [[ "$GITHUB_REF_NAME" == beta ]]; then [[ "$latest" == "$previous" ]]; else [[ "$latest" == "$tag" ]]; fi

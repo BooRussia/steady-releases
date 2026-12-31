@@ -2,7 +2,6 @@ name: Publish Steady
 on:
   push:
     branches: [stable, beta]
-    paths: [release.json, .github/workflows/publish.yml]
 permissions:
   contents: write
 concurrency: steady-releases
@@ -25,7 +24,8 @@ jobs:
           get_file() {
             gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/$1?ref=$GITHUB_SHA"
           }
-          if ! gh api "repos/$GH_REPO/git/trees/$GITHUB_SHA" --jq '.tree[].path' | grep -qx release.json; then
+          gh api "repos/$GH_REPO/git/trees/$GITHUB_SHA" --jq '.tree[].path' > staged.txt
+          if ! grep -qx release.json staged.txt; then
             echo "No release staged."
             exit 0
           fi
@@ -37,7 +37,7 @@ jobs:
           [[ "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" == "$previous" ]]
           if [[ "$GITHUB_REF_NAME" == beta ]]; then
             [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
-            flags=(--prerelease --latest=false)
+            flags=(--prerelease)
           else
             [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             [[ "$tag" != "$previous" && "$(printf '%s\n' "$previous" "$tag" | sort -V | tail -1)" == "$tag" ]]

@@ -1,6 +1,6 @@
 {
-  "tag": "v1.7.1",
-  "sha256": "8fb02631c093fcf7ef4ec952609218b0c13edcca49a63eadb90ebf7b1323275d",
-  "previousStable": "v1.7.0",
-  "notes": "**Choose when to try new features**\r\n\r\n### New\r\n- **Receive beta updates** in Settings under Updates lets you try early builds. This is off by default. Turning it on checks for a beta right away. Turn it off to get the latest stable version on your next update.\r\n- **Install update** appears in Settings when a new version is available. Your automatic install preference still applies at startup."
+  "tag": "v1.8.0-beta.1",
+  "sha256": "52eba6d1113c26ce77ed8fc43387d8ff567d41f95b279b18067eba039ec7c93f",
+  "previousStable": "v1.7.1",
+  "notes": "**Beta 1 brings Sonar and a soundboard to the Audio tab**\r\n\r\n### New\r\n- **Set up Sonar** from Audio with SteelSeries GG installed and Sonar enabled. Leave calls and broadcasts first. Steady saves your previous mix and reserves Aux for your voice and pads. GG runs in the background.\r\n- **Test signal** checks that a short tone reaches Sonar Stream between two quiet intervals. Choose your physical mic for dictation and Sonar Stream in Discord. Use Discord's mic test before a call. Other apps using Aux can still be heard.\r\n- **Start routing** begins with your voice off. Ctrl+Alt+M toggles voice, Ctrl+Alt+1 through 8 play sounds, and Ctrl+Alt+0 stops playback. You can also export a Stream Deck profile.\r\n\r\n### Testing\r\n- **Check your setup** before relying on the mic switch. Live GG control and Discord routing still need testing. Disconnect Discord from Stream and use Restore mix before returning to stable."
 }

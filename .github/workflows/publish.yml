@@ -57,3 +57,52 @@ jobs:
           latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
           echo "Latest stable: $latest"
           if [[ "$GITHUB_REF_NAME" == beta ]]; then [[ "$latest" == "$previous" ]]; else [[ "$latest" == "$tag" ]]; fi
+  verify-channels:
+    needs: release
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    timeout-minutes: 6
+    steps:
+      - name: Verify live channel selection and downloads on Windows
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:STEADY_DATA = Join-Path $env:RUNNER_TEMP "steady-check"
+          $stableJson = (gh api "repos/$env:GH_REPO/releases/latest" | Out-String)
+          $feed = (gh api "repos/$env:GH_REPO/releases?per_page=30" | Out-String)
+          $stableTag = ($stableJson | ConvertFrom-Json).tag_name
+          $manifest = (gh api -H 'Accept: application/vnd.github.raw+json' "repos/$env:GH_REPO/contents/release.json?ref=$env:GITHUB_SHA" | Out-String | ConvertFrom-Json)
+          if ($stableTag -ne $manifest.previousStable) { throw 'Stable moved during beta publishing' }
+          gh release download $stableTag --pattern Steady.exe --pattern Steady.exe.sha256
+          $hash = (Get-Content Steady.exe.sha256 -Raw).Split(' ')[0]
+          if ((Get-FileHash Steady.exe).Hash -ne $hash) { throw 'Stable checksum failed' }
+          Remove-Item Env:GH_TOKEN
+          $stable = [Reflection.Assembly]::LoadFile((Resolve-Path Steady.exe).Path)
+          $flags = [Reflection.BindingFlags]'Static,Public,NonPublic'
+          function Confirm-Channel($assembly, [bool]$beta, $expectedTag, [bool]$shouldInstall) {
+            $u = $assembly.GetType('Steady.Updater', $true)
+            $feedJson = if ($beta) { $feed } else { $stableJson }
+            $r = $u.GetMethod('SelectRelease',$flags).Invoke($null,@($feedJson,$beta))
+            $current = $assembly.GetName().Version
+            $update = $u.GetMethod('ShouldInstall',$flags).Invoke($null,@($r,$beta,$current))
+            Write-Host "Current $current | opt-in $beta | target $($r.Tag) | install $update"
+            if ($r.Tag -ne $expectedTag -or $update -ne $shouldInstall) { throw 'Channel selection failed' }
+            if ($update) {
+              $parameters = @($r,$null,$null)
+              $file = $u.GetMethod('Download',$flags).Invoke($null,$parameters)
+              if (!$file) { throw $parameters[2] }
+              $expected = if ($beta) { $manifest.sha256 } else { $hash }
+              if ((Get-FileHash $file).Hash -ne $expected) { throw 'Release differs from manifest' }
+              Write-Host "Verified updater download $expectedTag"
+              return [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($file))
+            }
+          }
+          Confirm-Channel $stable $false $stableTag $false
+          $preview = Confirm-Channel $stable $true $manifest.tag $true
+          Confirm-Channel $preview $true $manifest.tag $false
+          $restored = Confirm-Channel $preview $false $stableTag $true
+          if ($restored.GetName().Version -ne $stable.GetName().Version) { throw 'Incorrect return version' }

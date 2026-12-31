@@ -43,7 +43,8 @@ jobs:
             [[ "$tag" != "$previous" && "$(printf '%s\n' "$previous" "$tag" | sort -V | tail -1)" == "$tag" ]]
             flags=(--latest)
           fi
-          get_file Steady.exe > Steady.exe
+          blob=$(gh api "repos/$GH_REPO/git/trees/$GITHUB_SHA" --jq '.tree[] | select(.path == "Steady.exe") | .sha')
+          gh api "repos/$GH_REPO/git/blobs/$blob" --jq .content | base64 --decode > Steady.exe
           printf '%s  Steady.exe\n' "$expected" > Steady.exe.sha256
           sha256sum -c Steady.exe.sha256
           jq -er .notes release.json > notes.md

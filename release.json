@@ -1,0 +1,6 @@
+{
+  "tag": "v1.7.1",
+  "sha256": "8fb02631c093fcf7ef4ec952609218b0c13edcca49a63eadb90ebf7b1323275d",
+  "previousStable": "v1.7.0",
+  "notes": "**Choose when to try new features**\r\n\r\n### New\r\n- **Receive beta updates** in Settings under Updates lets you try early builds. This is off by default. Turning it on checks for a beta right away. Turn it off to get the latest stable version on your next update.\r\n- **Install update** appears in Settings when a new version is available. Your automatic install preference still applies at startup."
+}

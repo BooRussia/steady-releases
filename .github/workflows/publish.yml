@@ -49,6 +49,7 @@ jobs:
           jq -er .notes release.json > notes.md
           gh release create "$tag" Steady.exe Steady.exe.sha256 --target "$GITHUB_SHA" --title "Steady ${tag#v}" --notes-file notes.md "${flags[@]}"
           gh release view "$tag" --json tagName,isDraft,isPrerelease,url,assets --jq '{tagName,isDraft,isPrerelease,url,files:[.assets[].name]}'
+          gh api "repos/$GH_REPO/releases/tags/$tag" --jq '{tag_name,prerelease,draft,assets:[.assets[]|{name,size,browser_download_url}]}'
           mkdir verify
           gh release download "$tag" -D verify -p Steady.exe -p Steady.exe.sha256
           (cd verify && sha256sum -c Steady.exe.sha256 && cmp Steady.exe ../Steady.exe)

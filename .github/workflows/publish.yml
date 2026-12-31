@@ -48,7 +48,11 @@ jobs:
           printf '%s  Steady.exe\n' "$expected" > Steady.exe.sha256
           sha256sum -c Steady.exe.sha256
           jq -er .notes release.json > notes.md
-          gh release create "$tag" Steady.exe Steady.exe.sha256 --target "$GITHUB_SHA" --title "Steady ${tag#v}" --notes-file notes.md "${flags[@]}"
+          if gh release view "$tag" --json tagName > /dev/null 2>&1; then
+            echo "Release exists. Verify without changing assets."
+          else
+            gh release create "$tag" Steady.exe Steady.exe.sha256 --target "$GITHUB_SHA" --title "Steady ${tag#v}" --notes-file notes.md "${flags[@]}"
+          fi
           gh release view "$tag" --json tagName,isDraft,isPrerelease,url,assets --jq '{tagName,isDraft,isPrerelease,url,files:[.assets[].name]}'
           gh api "repos/$GH_REPO/releases/tags/$tag" --jq '{tag_name,prerelease,draft,assets:[.assets[]|{name,size,browser_download_url}]}'
           mkdir verify
@@ -83,23 +87,38 @@ jobs:
           Remove-Item Env:GH_TOKEN
           $stable = [Reflection.Assembly]::LoadFile((Resolve-Path Steady.exe).Path)
           $flags = [Reflection.BindingFlags]'Static,Public,NonPublic'
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Reflection;
+          public class VerifyUpdate {
+              public static Assembly Check(Assembly assembly, string json, bool beta, string target, bool install, string expected) {
+                  var t = assembly.GetType("Steady.Updater", true);
+                  var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                  var r = t.GetMethod("SelectRelease",flags).Invoke(null,new object[]{json,beta});
+                  if (r == null) throw new Exception("No selected release");
+                  var tag = (string)r.GetType().GetField("Tag").GetValue(r);
+                  var current = assembly.GetName().Version;
+                  var update = (bool)t.GetMethod("ShouldInstall",flags).Invoke(null,new object[]{r,beta,current});
+                  Console.WriteLine("Current {0} | opt-in {1} | target {2} | install {3}",current,beta,tag,update);
+                  if (tag != target || install != update) throw new Exception("Wrong channel");
+                  if (!update) return null;
+                  object[] args = { r,null,null };
+                  var file = (string)t.GetMethod("Download",flags).Invoke(null,args);
+                  if (file == null) throw new Exception((string)args[2]);
+                  var bytes = System.IO.File.ReadAllBytes(file);
+                  using (var hash = System.Security.Cryptography.SHA256.Create()) {
+                      if (!String.Equals(BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-",""),expected,StringComparison.OrdinalIgnoreCase))
+                          throw new Exception("Unexpected executable");
+                  }
+                  Console.WriteLine("Verified updater download {0}",tag);
+                  return Assembly.Load(bytes);
+              }
+          }
+          '@
           function Confirm-Channel($assembly, [bool]$beta, $expectedTag, [bool]$shouldInstall) {
-            $u = $assembly.GetType('Steady.Updater', $true)
             $feedJson = if ($beta) { $feed } else { $stableJson }
-            $r = $u.GetMethod('SelectRelease',$flags).Invoke($null,@($feedJson,$beta))
-            $current = $assembly.GetName().Version
-            $update = $u.GetMethod('ShouldInstall',$flags).Invoke($null,@($r,$beta,$current))
-            Write-Host "Current $current | opt-in $beta | target $($r.Tag) | install $update"
-            if ($r.Tag -ne $expectedTag -or $update -ne $shouldInstall) { throw 'Channel selection failed' }
-            if ($update) {
-              $parameters = @($r,$null,$null)
-              $file = $u.GetMethod('Download',$flags).Invoke($null,$parameters)
-              if (!$file) { throw $parameters[2] }
-              $expected = if ($beta) { $manifest.sha256 } else { $hash }
-              if ((Get-FileHash $file).Hash -ne $expected) { throw 'Release differs from manifest' }
-              Write-Host "Verified updater download $expectedTag"
-              return [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($file))
-            }
+            $expected = if ($beta) { $manifest.sha256 } else { $hash }
+            return [VerifyUpdate]::Check($assembly,$feedJson,$beta,$expectedTag,$shouldInstall,$expected)
           }
           Confirm-Channel $stable $false $stableTag $false
           $preview = Confirm-Channel $stable $true $manifest.tag $true
